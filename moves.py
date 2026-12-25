@@ -28,8 +28,13 @@ def product(symbol):
     return float(d.get("contract_value", 1)), float(d.get("tick_size", 0.01))
 
 
+CLOSES_ONLY = False
+
+
 def path(c):
     _, o, h, l, cl = c
+    if CLOSES_ONLY:                       # ignore wicks: use the closing price only
+        return [cl]
     return [o, l, h, cl] if cl >= o else [o, h, l, cl]
 
 
@@ -40,7 +45,12 @@ def day_stats(candles):
         days[d][0] = min(days[d][0], c[3]); days[d][1] = max(days[d][1], c[2])
         days[d][2] = c[1] if days[d][2] is None else days[d][2]
     rng = [100 * (hi - lo) / lo for lo, hi, _ in days.values() if lo > 0]
-    return rng
+    last = {}
+    for c in candles:
+        last[c[0] // 86400] = c[4]
+    ks = sorted(last)
+    cc = [100 * abs(last[b] - last[a]) / last[a] for a, b in zip(ks, ks[1:]) if last[a] > 0]
+    return rng, cc
 
 
 def zigzag(candles, step):
@@ -80,18 +90,24 @@ def main():
     ap.add_argument("--lev", type=float, default=10, help="leverage you set on Delta")
     ap.add_argument("--maker-fee", type=float, default=0.0002, help="per side, before GST")
     ap.add_argument("--steps", default="0.5,1,1.5,2,3", help="grid steps in %% of price")
+    ap.add_argument("--closes", action="store_true", help="count moves on closing prices only (ignores wicks)")
     a = ap.parse_args()
+    global CLOSES_ONLY
+    CLOSES_ONLY = a.closes
     end = int(time.time()); start = end - a.days * 86400
     for sym in a.symbols:
         cv, tick = product(sym)
         cs = fetch_candles(sym, a.res, start, end)
         if len(cs) < 100:
             print(sym, "not enough candles"); continue
-        px = cs[-1][4]; rng = day_stats(cs); nd = len({c[0] // 86400 for c in cs})
+        px = cs[-1][4]; rng, cc = day_stats(cs); nd = len({c[0] // 86400 for c in cs})
         print(f"\n=== {sym}  price {px}  contract_value {cv}  ({nd} days of {a.res} candles)")
         print(f"1 lot = {cv*px:.2f} USD notional, margin at {a.lev:g}x = {cv*px/a.lev:.3f} USD")
         print(f"daily high-low range: avg {statistics.mean(rng):.1f}%  median {statistics.median(rng):.1f}%"
               f"  worst {max(rng):.1f}%  best {min(rng):.1f}%")
+        print(f"close-to-close daily change: median {statistics.median(cc):.1f}%  avg {statistics.mean(cc):.1f}%"
+              f"  worst {max(cc):.1f}%   (a big gap between range and close-to-close means wicks)")
+        print(f"days with range over 15%: {sum(1 for r in rng if r > 15)} of {len(rng)};  over 30%: {sum(1 for r in rng if r > 30)}")
         fee_side = a.maker_fee * GST
         print(f"fee {fee_side*100:.4f}% per side incl. GST  -> round trip {2*fee_side*100:.4f}% of notional")
         print(f"{'step%':>6} {'step$':>8} {'cycles/day':>10} {'net$/lot/day':>13} {'%/month on margin':>18}")
