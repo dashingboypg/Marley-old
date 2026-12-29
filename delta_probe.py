@@ -30,6 +30,7 @@ if isinstance(p, dict):
     for k in show:
         if k in p:
             print(f"  {k}: {p[k]}")
+    print("  disruption_reason:", p.get("disruption_reason"), "| description:", str(p.get("description"))[:100])
     print("  ALL FIELDS:", ", ".join(sorted(p)))
     for k, v in sorted(p.items()):
         if any(w in k.lower() for w in ("status", "mode", "reduce", "cancel", "halt", "notice", "message")):
@@ -44,6 +45,8 @@ print("http", code)
 t = j.get("result") if isinstance(j, dict) else None
 if isinstance(t, dict):
     print("  FIELDS:", ", ".join(sorted(t)))
+    for k in ("oi_reduce_only_mode", "product_trading_status", "mark_price", "price_band", "tags", "oi_value_usd"):
+        print(f"  {k}: {t.get(k)}")
 else:
     print(j)
 
